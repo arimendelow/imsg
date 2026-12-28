@@ -28,13 +28,13 @@ for turn in range(3):
     out = subprocess.run([binary, "history", "--db", path, "--chat-id", "3", "--limit", str(SIZE), "--json"], capture_output=True, text=True, check=True).stdout
     took = time.monotonic() - start
     got = [json.loads(line) for line in out.splitlines()]
-    say(f"history --limit {SIZE} --json: {took:.2f}s, {len(got)} messages, {sum(len(m.get('reactions') or []) for m in got)} reactions, output sha256 {hashlib.sha256(out.encode()).hexdigest()[:16]}")
+    say(f"history --limit {SIZE} --json: {took:.2f}s, {len(got)} messages, {sum(len(m.get('reactions') or []) for m in got)} reactions, content sha256 {hashlib.sha256(json.dumps(got, sort_keys=True).encode()).hexdigest()[:16]}")
 
 subprocess.run(["sudo", "purge"], check=True)
 p = subprocess.Popen([binary, "rpc", "--db", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 lines = queue.Queue()
 threading.Thread(target=lambda: [lines.put((time.monotonic(), l)) for l in p.stdout], daemon=True).start()
-p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "watch.subscribe", "params": {"since_rowid": top}}) + "\n"); p.stdin.flush()
+p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "watch.subscribe", "params": {"since_rowid": top, "buffer_limit": 1024}}) + "\n"); p.stdin.flush()
 while json.loads(lines.get(timeout=120)[1]).get("id") != 1: pass
 sent, names = {}, {}
 def change(row, name, sql, *values):
@@ -56,13 +56,15 @@ def listen(seconds, wanted):
         m = value["params"]["message"]; row = m["id"]
         if row in seen: say("REPEATED", row)
         seen[row] = at
-        if row in names: say(f"{names[row]}: id {row}, type {m.get('type', 'none (new message)')}, after {at - sent[row]:.2f}s")
+        if row in names: say(f"{names[row]}: type {m.get('type', 'none (new message)')}, after {at - sent[row]:.2f}s")
         elif row not in waiting: say("UNEXPECTED", row, m.get("type"))
-    for row in sorted(wanted - seen.keys()): say(f"NOT REPORTED in {seconds}s:", names.get(row, row))
+    missing = wanted - seen.keys()
+    for row in sorted(missing & names.keys()): say(f"NOT REPORTED in {seconds}s:", names[row])
+    if missing - names.keys(): say(f"NOT REPORTED in {seconds}s: {len(missing - names.keys())} edits that waited for their chats")
+    if p.poll() is not None: say("imsg EXITED with", p.returncode)
     return seen
 waiting = set(range(top - SIZE - 599, top - SIZE + 1))  # changed, but their chat link hasn't synced yet
 time.sleep(0.2)
-first = 101
 edit(101, "startup: edit of an old message, old date")
 unsend(500_001, "startup: unsend of an old message, old date")
 edit(900_001, "startup: edit of an old message, old date")
