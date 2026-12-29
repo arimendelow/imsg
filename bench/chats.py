@@ -32,6 +32,8 @@ if not os.path.exists(path):
         db.execute("INSERT INTO message VALUES (?,?,'made up',?,?,?,?,0,'iMessage',NULL,0,0,0)", (i, f"g-{i}", c, body, i * 10**9, int(i % 5000 != 0)))
         db.execute("INSERT INTO chat_message_join VALUES (?,?,?)", (c, i, i * 10**9))
     db.commit(); db.execute("PRAGMA wal_checkpoint(TRUNCATE)"); db.close()
+keep = sqlite3.connect(path); keep.execute("SELECT count(*) FROM chat").fetchone()  # like Messages, so the -wal and -shm files exist
+assert os.path.exists(path + "-shm")
 print("database MB", os.path.getsize(path) // 2**20, flush=True)
 for name, params in (("50 chats", {"limit": 50}), ("every chat", {"limit": 5000}), ("50 unread chats", {"limit": 50, "unread_only": True})):
     for cache in ("uncached", "cached"):
