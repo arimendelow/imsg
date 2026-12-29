@@ -1,6 +1,7 @@
 """Time chats.list on a made-up database of 1,000,000 messages in 1,500 chats."""
 import hashlib, json, os, sqlite3, statistics, subprocess, sys, time
-path, versions = sys.argv[1], sys.argv[2:]
+NO_INDEX = "--no-chat-index" in sys.argv  # leave out every index that starts with the chat
+path, *versions = [a for a in sys.argv[1:] if a != "--no-chat-index"]
 N, CHATS = 1_000_000, 1500
 if not os.path.exists(path):
     db = sqlite3.connect(path)
@@ -22,6 +23,10 @@ if not os.path.exists(path):
     CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, transfer_name TEXT, uti TEXT, mime_type TEXT,
       total_bytes INTEGER, is_sticker INTEGER);
     CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);""")
+    if NO_INDEX:
+        db.executescript("""DROP TABLE chat_message_join;
+        CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER, message_date INTEGER);
+        CREATE INDEX chat_message_join_idx_message_id_only ON chat_message_join(message_id);""")
     for c in range(1, CHATS + 1):
         name = f"person{c}@example.invalid"
         db.execute("INSERT INTO chat(ROWID, chat_identifier, guid, service_name) VALUES (?,?,?,'iMessage')", (c, name, f"iMessage;-;{name}"))
@@ -34,6 +39,7 @@ if not os.path.exists(path):
     db.commit(); db.execute("PRAGMA wal_checkpoint(TRUNCATE)"); db.close()
 keep = sqlite3.connect(path); keep.execute("SELECT count(*) FROM chat").fetchone()  # like Messages, so the -wal and -shm files exist
 assert os.path.exists(path + "-shm")
+for name, sql in keep.execute("SELECT name, sql FROM sqlite_master WHERE tbl_name = 'chat_message_join'"): print("RESULT schema", name, sql)
 print("database MB", os.path.getsize(path) // 2**20, flush=True)
 for name, params in (("50 chats", {"limit": 50}), ("every chat", {"limit": 5000}), ("50 unread chats", {"limit": 50, "unread_only": True})):
     for cache in ("uncached", "cached"):
